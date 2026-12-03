@@ -89,6 +89,9 @@ type Handler struct {
 	// call the mint. Defaults to fullsend-ai/fullsend.
 	workflowHostRepos map[string]bool
 
+	// roleLevelPolicy binds a role and level to workflows (ROLE_LEVEL_POLICY).
+	roleLevelPolicy map[string]map[string]RoleLevelPolicy
+
 	// tracer records and exports request spans. Nil disables tracing.
 	tracer *Tracer
 }
@@ -168,6 +171,14 @@ func NewHandler(pemAccessor PEMAccessor, oidcVerifier OIDCVerifier) (*Handler, e
 		perRepoWIFRepos:      perRepoWIFRepos,
 		allowedWorkflowFiles: SplitCSV(mintEnv("ALLOWED_WORKFLOW_FILES")),
 		workflowHostRepos:    workflowHostRepos,
+	}
+
+	if raw := mintEnv("ROLE_LEVEL_POLICY"); raw != "" {
+		policy, err := ParseRoleLevelPolicy(raw)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse ROLE_LEVEL_POLICY: %w", err)
+		}
+		h.roleLevelPolicy = policy
 	}
 
 	if raw := mintEnv("ROLE_APP_IDS"); raw != "" {
@@ -377,6 +388,13 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// cannot probe which role+level combinations exist (defense-in-depth).
 	if _, err := RolePermissionsForLevel(req.Role, req.Level); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err := h.enforceRoleLevelPolicy(ctx, req.Role, req.Level, claims); err != nil {
+		log.Printf("role level policy denied: role=%s level=%s source_repo=%s workflow_ref=%s event=%s ref=%s environment=%s err=%v",
+			req.Role, req.Level, claims.Repository, claims.JobWorkflowRef, claims.EventName, claims.Ref, claims.Environment, err)
+		writeError(w, http.StatusForbidden, errRolePolicyDenied.Error())
 		return
 	}
 

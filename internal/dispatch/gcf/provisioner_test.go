@@ -1392,6 +1392,7 @@ func TestBundleEmbeddedMintSource(t *testing.T) {
 	assert.Contains(t, names, "mintcore/handler.go")
 	assert.Contains(t, names, "mintcore/foreign.go")
 	assert.Contains(t, names, "mintcore/repos_scope.go")
+	assert.Contains(t, names, "mintcore/role_policy.go")
 	assert.Contains(t, names, "mintcore/env.go")
 	assert.Contains(t, names, "mintcore/http_client.go")
 	assert.Contains(t, names, "mintcore/interfaces.go")
@@ -1406,7 +1407,7 @@ func TestBundleEmbeddedMintSource(t *testing.T) {
 	assert.Contains(t, names, "trace_consts.go")
 	assert.Contains(t, names, "mintcore/bot_role.go")
 	assert.Contains(t, names, "mintcore/bot_role_trace.go")
-	assert.Len(t, names, 29)
+	assert.Len(t, names, 30)
 }
 
 func TestBundleEmbeddedMintSource_StampsVersion(t *testing.T) {

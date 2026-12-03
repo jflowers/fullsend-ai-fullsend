@@ -15,6 +15,10 @@ type Claims struct {
 	Repository      string   `json:"repository"`
 	RepositoryOwner string   `json:"repository_owner"`
 	JobWorkflowRef  string   `json:"job_workflow_ref"`
+	// Read only by ROLE_LEVEL_POLICY (experiment 0033).
+	EventName   string `json:"event_name,omitempty"`
+	Ref         string `json:"ref,omitempty"`
+	Environment string `json:"environment,omitempty"`
 }
 
 // Audience handles the OIDC aud claim which can be a string or array of strings.
