@@ -465,6 +465,88 @@ Kubernetes-native pattern: custom resources and an operator drive Jobs or Pods t
 
 **Relevance to fullsend:** Useful as a **wiring reference** for running agents on Kubernetes. For **why it is a weak match** to our reliability, security, and scale goals—extra controller, UI/chat-first vs SCM–event automation, friction with Tekton-style pipelines, shared-workspace injection risk, limits of plain-Pod execution for tasks like image builds—see [agent-infrastructure.md](problems/agent-infrastructure.md#ambient-code-platform-acp).
 
+### kōjō
+
+[GitHub](https://github.com/xavidop/kojo) |
+[Docs](https://xavidop.github.io/kojo/) |
+[Security model](https://xavidop.github.io/kojo/docs/security/) |
+[Kubernetes walkthrough (2026-12-10)](https://xavidop.me/go/2026-12-10-kojo-software-factory-kubernetes-agent-sandbox/)
+
+A self-hosted software factory: one Go binary plus Postgres, Apache-2.0. A
+mention on an issue, a chat message, a tracker ticket, a production alert or a
+schedule starts a session, and the session ends in a draft pull request by
+default. It is very young. The public history starts 2026-12-03, the latest
+release is v0.8.1 (2026-12-10), and nearly all of the human commits come from
+one author. This entry is based on its docs and source at commit `06b31b0`, not
+on running it.
+
+**Architecture:** An orchestrator delegates to skills (`triage`,
+`reproduce-bug`, `fix-bug`, `build-feature`, `review-pr` and others), each run
+by a subagent with a fresh context. Sessions are jobs in a Postgres queue with
+checkpoints, so another replica can resume one. kōjō is an always-on service
+that replaces the CI runner as the place agents run. Subagents use its own
+agent loop by default, and a skill can run on Claude Code, Codex, Grok Build or
+`agy` instead.
+
+**Trust boundary:** The core holds the forge and model credentials and never
+runs a repository command. The sandbox runs everything untrusted and sees
+placeholders. A proxy enforces a per-skill host allowlist and adds credentials
+on the way out. The core makes every push through the forge API. This is close
+to the split in [ADR 0017](ADRs/0017-credential-isolation-for-sandboxed-agents.md)
+and [ADR 0025](ADRs/0025-provider-credential-delivery-for-sandboxed-agents.md),
+reached from a service instead of a CI job.
+
+**Isolation:** On Kubernetes each session gets a pod through
+[SIG Agent Sandbox](#kubernetes-sig-agent-sandbox), normally one pod per
+session and more only when its skills need different images. The driver refuses
+a RuntimeClass that is neither gVisor nor Kata outside development mode.
+Sandbox pods have no DNS and no service account token, and a NetworkPolicy
+allows egress only to the proxy. Docker Sandboxes and E2B are the other
+supported backends.
+
+**Definition of done:** Each skill has a `goals.yaml` with constraints on the
+diff, commands that must pass, and an optional rubric for a model judge. A goal
+critic applies them after every attempt and sends unmet criteria back to the
+same subagent. The judge runs only after the deterministic checks pass.
+
+**Merge authority:** `draft_only` is the default. `auto_merge` needs an admin
+opt-in per repository and a protected target branch with a required check. Risk
+is scored by deterministic rules (sensitive paths, size, critic result), and
+the highest rule wins instead of an average.
+
+**What it doesn't address:** There is no built-in independent review gate. The
+critic judges a skill against its own goals, `review-pr` only posts a comment,
+and required approvals are left to the forge's branch protection. There is no
+intent authorization beyond who is allowed to trigger work. The docs say
+plainly that prompt injection is contained and not detected. The core is also a
+concentrated target, since it holds every credential. On GitLab, Forgejo and
+Bitbucket the proxy uses the configured forge token for clones, so code in a
+sandbox can fetch any repository that token can read.
+
+**Relevance to fullsend:** Three things to learn from and one contrast.
+
+- *Agent Sandbox for short runs.*
+  [agent-infrastructure.md](problems/agent-infrastructure.md#kubernetes-sig-agent-sandbox)
+  and [ADR 0036](ADRs/0036-agent-execution-sandbox.md) call it a poor fit for
+  ephemeral, task-scoped work. kōjō uses it that way: in the author's demo a bug
+  fix took 134 seconds, and the claim, pod and volume were deleted afterward.
+  That is evidence against the lifecycle objection only. kōjō avoids pipeline
+  integration by running its own queue, and it supplies its own traces, session
+  replay and audit log. The integration and observability objections still
+  stand.
+- *Kernel isolation as a requirement.* Refusing a weak RuntimeClass, and probing
+  isolation and egress with `kojo doctor`, is a concrete answer to the open
+  isolation level question in [architecture.md](architecture.md#agent-sandbox).
+- *Acceptance criteria as code.* `goals.yaml` puts the definition of done next
+  to the skill, where it can be reviewed. That is relevant to
+  [repo-readiness.md](problems/repo-readiness.md) and to the harness
+  `validation_loop`.
+- *The contrast is where trust lives.* fullsend's mint holds the App keys and
+  gives each run a short-lived token scoped to its role, while model access and
+  orchestration stay in the CI job. kōjō puts forge credentials, model keys and
+  orchestration in one always-on core, and gets budgets, memory and replay in
+  one place for it.
+
 ## Kubernetes-native agent hosting (SIG)
 
 ### Kubernetes SIG Agent Sandbox
